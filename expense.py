@@ -119,6 +119,14 @@ def format_table(expenses):
     return "\n".join(lines)
 
 
+def describe(expense):
+    """一筆支出的一行摘要，例如「#1：2026-12-02 餐飲 120.0（午餐）」。"""
+    note = "（{}）".format(expense["note"]) if expense["note"] else ""
+    return "#{}：{} {} {}{}".format(
+        expense["id"], expense["date"], expense["category"], expense["amount"], note
+    )
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="expense.py", description="簡易記帳 CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -144,12 +152,7 @@ def main(argv=None):
         except ValueError as e:
             print("錯誤：{}".format(e), file=sys.stderr)
             return 1
-        print(
-            "已新增支出 #{id}：{date} {category} {amount}{note}".format(
-                note="（{}）".format(expense["note"]) if expense["note"] else "",
-                **{k: expense[k] for k in ("id", "date", "category", "amount")}
-            )
-        )
+        print("已新增支出 " + describe(expense))
     elif args.command == "list":
         try:
             month = parse_month(args.month) if args.month else None
