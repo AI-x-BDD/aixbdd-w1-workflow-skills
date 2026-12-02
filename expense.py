@@ -5,6 +5,7 @@
     python3 expense.py list [--month YYYY-MM]
     python3 expense.py edit <id> [--amount 金額] [--category 分類] [--note 備註] [--date YYYY-MM-DD]
     python3 expense.py delete <id>
+    python3 expense.py stats [--month YYYY-MM]
 
 資料存在本機 JSON 檔，預設為目前目錄的 expenses.json，
 可用環境變數 EXPENSE_FILE 指定其他路徑。
@@ -129,6 +130,16 @@ def list_expenses(expenses, month=None):
     return sorted(expenses, key=lambda e: (e["date"], e["id"]))
 
 
+def monthly_stats(expenses, month):
+    """回傳 (各分類 [(分類, 總額, 筆數)]（總額由大到小）, 當月合計)。"""
+    totals, counts = {}, {}
+    for e in list_expenses(expenses, month):
+        totals[e["category"]] = totals.get(e["category"], 0) + e["amount"]
+        counts[e["category"]] = counts.get(e["category"], 0) + 1
+    rows = sorted(totals, key=lambda c: (-totals[c], c))
+    return [(c, totals[c], counts[c]) for c in rows], sum(totals.values())
+
+
 def display_width(text):
     return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text)
 
@@ -162,6 +173,12 @@ def format_table(expenses):
     )
 
 
+def format_stats(rows, total):
+    table = [[c, str(n), format_amount(t)] for c, t, n in rows]
+    table.append(["合計", str(sum(n for _, _, n in rows)), format_amount(total)])
+    return render_table(["分類", "筆數", "總額"], table, [False, True, True])
+
+
 def describe(expense):
     """一筆支出的一行摘要，例如「#1：2026-12-02 餐飲 120.0（午餐）」。"""
     note = "（{}）".format(expense["note"]) if expense["note"] else ""
@@ -192,6 +209,9 @@ def build_parser():
 
     delete = sub.add_parser("delete", help="刪除一筆支出")
     delete.add_argument("id", type=int, help="支出的 id（見 list）")
+
+    stats = sub.add_parser("stats", help="某個月份各分類的總額與當月合計")
+    stats.add_argument("--month", help="月份 YYYY-MM，預設為本月")
     return parser
 
 
@@ -238,6 +258,18 @@ def main(argv=None):
             print("錯誤：{}".format(e), file=sys.stderr)
             return 1
         print("已刪除支出 " + describe(expense))
+    elif args.command == "stats":
+        try:
+            month = parse_month(args.month) if args.month else datetime.date.today().strftime("%Y-%m")
+        except ValueError as e:
+            print("錯誤：{}".format(e), file=sys.stderr)
+            return 1
+        rows, total = monthly_stats(load_expenses(data_file_path()), month)
+        if not rows:
+            print("{} 沒有支出紀錄".format(month))
+        else:
+            print("{} 支出統計".format(month))
+            print(format_stats(rows, total))
     return 0
 
 
