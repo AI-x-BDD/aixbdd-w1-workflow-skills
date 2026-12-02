@@ -142,19 +142,24 @@ def format_amount(amount):
     return "{:.2f}".format(amount)
 
 
-def format_table(expenses):
-    headers = ["ID", "日期", "分類", "金額", "備註"]
-    rows = [
-        [str(e["id"]), e["date"], e["category"], format_amount(e["amount"]), e["note"]]
-        for e in expenses
-    ]
+def render_table(headers, rows, right):
+    """把字串表格排成對齊的文字；right[i] 為 True 的欄位靠右。"""
     widths = [max(display_width(r[i]) for r in [headers] + rows) for i in range(len(headers))]
-    right = [True, False, False, True, False]
     lines = []
     for r in [headers] + rows:
         cells = [pad(c, widths[i], right[i]) for i, c in enumerate(r)]
         lines.append("  ".join(cells).rstrip())
     return "\n".join(lines)
+
+
+def format_table(expenses):
+    rows = [
+        [str(e["id"]), e["date"], e["category"], format_amount(e["amount"]), e["note"]]
+        for e in expenses
+    ]
+    return render_table(
+        ["ID", "日期", "分類", "金額", "備註"], rows, [True, False, False, True, False]
+    )
 
 
 def describe(expense):
