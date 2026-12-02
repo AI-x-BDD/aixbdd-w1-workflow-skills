@@ -2,6 +2,7 @@
 
 用法：
     python3 expense.py add <金額> <分類> [--note 備註] [--date YYYY-MM-DD]
+    python3 expense.py list [--month YYYY-MM]
 
 資料存在本機 JSON 檔，預設為目前目錄的 expenses.json，
 可用環境變數 EXPENSE_FILE 指定其他路徑。
@@ -12,6 +13,7 @@ import datetime
 import json
 import os
 import sys
+import unicodedata
 
 DEFAULT_DATA_FILE = "expenses.json"
 
@@ -72,6 +74,51 @@ def add_expense(path, amount, category, note="", date=None):
     return expense
 
 
+def parse_month(text):
+    try:
+        datetime.datetime.strptime(text, "%Y-%m")
+    except ValueError:
+        raise ValueError("月份格式必須是 YYYY-MM：{}".format(text))
+    if len(text) != 7:
+        raise ValueError("月份格式必須是 YYYY-MM：{}".format(text))
+    return text
+
+
+def list_expenses(expenses, month=None):
+    """依日期由舊到新（同一天依 id）排序，可只取某個月份（YYYY-MM）。"""
+    if month is not None:
+        expenses = [e for e in expenses if e["date"].startswith(month + "-")]
+    return sorted(expenses, key=lambda e: (e["date"], e["id"]))
+
+
+def display_width(text):
+    return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text)
+
+
+def pad(text, width, right=False):
+    space = " " * (width - display_width(text))
+    return space + text if right else text + space
+
+
+def format_amount(amount):
+    return "{:.2f}".format(amount)
+
+
+def format_table(expenses):
+    headers = ["ID", "日期", "分類", "金額", "備註"]
+    rows = [
+        [str(e["id"]), e["date"], e["category"], format_amount(e["amount"]), e["note"]]
+        for e in expenses
+    ]
+    widths = [max(display_width(r[i]) for r in [headers] + rows) for i in range(len(headers))]
+    right = [True, False, False, True, False]
+    lines = []
+    for r in [headers] + rows:
+        cells = [pad(c, widths[i], right[i]) for i, c in enumerate(r)]
+        lines.append("  ".join(cells).rstrip())
+    return "\n".join(lines)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="expense.py", description="簡易記帳 CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -81,6 +128,9 @@ def build_parser():
     add.add_argument("category", help="分類，例如 餐飲、交通")
     add.add_argument("--note", default="", help="備註")
     add.add_argument("--date", help="日期 YYYY-MM-DD，預設為今天")
+
+    lst = sub.add_parser("list", help="列出支出（依日期由舊到新）")
+    lst.add_argument("--month", help="只列出某個月份 YYYY-MM")
     return parser
 
 
@@ -100,6 +150,17 @@ def main(argv=None):
                 **{k: expense[k] for k in ("id", "date", "category", "amount")}
             )
         )
+    elif args.command == "list":
+        try:
+            month = parse_month(args.month) if args.month else None
+        except ValueError as e:
+            print("錯誤：{}".format(e), file=sys.stderr)
+            return 1
+        expenses = list_expenses(load_expenses(data_file_path()), month)
+        if not expenses:
+            print("沒有支出紀錄" + ("（{}）".format(month) if month else ""))
+        else:
+            print(format_table(expenses))
     return 0
 
 
