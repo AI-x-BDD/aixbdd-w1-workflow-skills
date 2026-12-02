@@ -6,9 +6,12 @@
     python3 expense.py edit <id> [--amount 金額] [--category 分類] [--note 備註] [--date YYYY-MM-DD]
     python3 expense.py delete <id>
     python3 expense.py stats [--month YYYY-MM]
+    python3 expense.py budget set <分類> <金額>
+    python3 expense.py budget list
 
 資料存在本機 JSON 檔，預設為目前目錄的 expenses.json，
 可用環境變數 EXPENSE_FILE 指定其他路徑。
+每月預算存在 budgets.json，可用環境變數 EXPENSE_BUDGET_FILE 指定其他路徑。
 """
 
 import argparse
@@ -19,10 +22,34 @@ import sys
 import unicodedata
 
 DEFAULT_DATA_FILE = "expenses.json"
+DEFAULT_BUDGET_FILE = "budgets.json"
 
 
 def data_file_path():
     return os.environ.get("EXPENSE_FILE", DEFAULT_DATA_FILE)
+
+
+def budget_file_path():
+    return os.environ.get("EXPENSE_BUDGET_FILE", DEFAULT_BUDGET_FILE)
+
+
+def load_budgets(path):
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def set_budget(path, category, amount):
+    category = category.strip()
+    if not category:
+        raise ValueError("分類不能空白")
+    budgets = load_budgets(path)
+    budgets[category] = amount
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(budgets, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    return category
 
 
 def load_expenses(path):
@@ -140,6 +167,24 @@ def monthly_stats(expenses, month):
     return [(c, totals[c], counts[c]) for c in rows], sum(totals.values())
 
 
+def category_spent(expenses, category, month):
+    return sum(e["amount"] for e in list_expenses(expenses, month) if e["category"] == category)
+
+
+def budget_warning(expenses, budgets, category, month):
+    """該分類當月累計超過預算時回傳提醒文字，否則回傳 None。"""
+    if category not in budgets:
+        return None
+    spent = category_spent(expenses, category, month)
+    budget = budgets[category]
+    if spent <= budget:
+        return None
+    return "提醒：{} {} 已花 {}，超出預算 {} 共 {}".format(
+        category, month, format_amount(spent), format_amount(budget),
+        format_amount(spent - budget),
+    )
+
+
 def display_width(text):
     return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text)
 
@@ -179,6 +224,15 @@ def format_stats(rows, total):
     return render_table(["分類", "筆數", "總額"], table, [False, True, True])
 
 
+def format_budgets(expenses, budgets, month):
+    rows = []
+    for c in sorted(budgets):
+        spent = category_spent(expenses, c, month)
+        rows.append([c, format_amount(budgets[c]), format_amount(spent),
+                     format_amount(budgets[c] - spent)])
+    return render_table(["分類", "每月預算", "本月已花", "剩餘"], rows, [False, True, True, True])
+
+
 def describe(expense):
     """一筆支出的一行摘要，例如「#1：2026-12-02 餐飲 120.0（午餐）」。"""
     note = "（{}）".format(expense["note"]) if expense["note"] else ""
@@ -212,6 +266,13 @@ def build_parser():
 
     stats = sub.add_parser("stats", help="某個月份各分類的總額與當月合計")
     stats.add_argument("--month", help="月份 YYYY-MM，預設為本月")
+
+    budget = sub.add_parser("budget", help="設定或查看分類的每月預算")
+    budget_sub = budget.add_subparsers(dest="budget_command", required=True)
+    bset = budget_sub.add_parser("set", help="設定某分類的每月預算（已設定則覆蓋）")
+    bset.add_argument("category", help="分類")
+    bset.add_argument("amount", help="每月預算，必須大於 0")
+    budget_sub.add_parser("list", help="列出各分類的預算與本月使用狀況")
     return parser
 
 
@@ -226,6 +287,12 @@ def main(argv=None):
             print("錯誤：{}".format(e), file=sys.stderr)
             return 1
         print("已新增支出 " + describe(expense))
+        warning = budget_warning(
+            load_expenses(data_file_path()), load_budgets(budget_file_path()),
+            expense["category"], expense["date"][:7],
+        )
+        if warning:
+            print(warning, file=sys.stderr)
     elif args.command == "list":
         try:
             month = parse_month(args.month) if args.month else None
@@ -270,6 +337,22 @@ def main(argv=None):
         else:
             print("{} 支出統計".format(month))
             print(format_stats(rows, total))
+    elif args.command == "budget" and args.budget_command == "set":
+        try:
+            amount = parse_amount(args.amount)
+            category = set_budget(budget_file_path(), args.category, amount)
+        except ValueError as e:
+            print("錯誤：{}".format(e), file=sys.stderr)
+            return 1
+        print("已設定 {} 每月預算 {}".format(category, format_amount(amount)))
+    elif args.command == "budget" and args.budget_command == "list":
+        budgets = load_budgets(budget_file_path())
+        if not budgets:
+            print("尚未設定任何預算")
+        else:
+            month = datetime.date.today().strftime("%Y-%m")
+            print("{} 預算使用狀況".format(month))
+            print(format_budgets(load_expenses(data_file_path()), budgets, month))
     return 0
 
 
