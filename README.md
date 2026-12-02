@@ -15,6 +15,8 @@
 | `.claude/skills/` | Claude Code 格式的 skills |
 | `.agents/skills/` | Codex／.agents 格式的 skills |
 | `VERSION` | template 版本 |
+| `expense.py` | 7 輪開發出來的記帳 CLI（單一檔案） |
+| `tests/` | 記帳 CLI 的 unittest |
 | `features/` | 7 輪功能清單、評分標準、每輪評分表 |
 | `features/feature1/feature1-warnings.md` | 第 1 輪 4 個 ⚠️ 的逐項解析 |
 
@@ -27,6 +29,49 @@
 | `double-diamond-principle` | 依 Design Council 的雙鑽石流程規劃、檢查專案階段 | 已在本 repo 7 輪開發中使用；下方 SOP 改版**未驗證** |
 | `trunk-based-development` | 依 trunkbaseddevelopment.com 規劃、檢查分支與合併流程 | 已在本 repo 7 輪開發中使用；下方 SOP 改版**未驗證** |
 | `git-conventional-commit` | 依 Conventional Commits 1.0.0 撰寫、檢查 commit message | 已在本 repo 7 輪開發中使用；下方 SOP 改版**未驗證** |
+
+## 記帳 CLI 怎麼用
+
+`expense.py` 是在終端機裡用指令操作的記帳工具，只用 Python 標準函式庫，**不需要安裝套件，也沒有要啟動的伺服器**：每次執行一個指令，執行完就結束。需要 Python 3（已用 3.9 測過）。
+
+```bash
+# 看所有指令的說明
+python3 expense.py --help
+
+# 新增一筆支出（日期沒給就是今天）
+python3 expense.py add 120 餐飲 --note 午餐
+python3 expense.py add 45 交通 --date 2026-12-01
+
+# 列出支出，可以只看某個月
+python3 expense.py list
+python3 expense.py list --month 2026-12
+
+# 修改或刪除（id 用 list 查）
+python3 expense.py edit 1 --amount 130 --note 午餐加飲料
+python3 expense.py delete 2
+
+# 看某個月各分類花了多少（沒給月份就是本月）
+python3 expense.py stats --month 2026-12
+
+# 設定某個分類的每月預算，之後新增支出超過預算時會提醒
+python3 expense.py budget set 餐飲 3000
+python3 expense.py budget list
+
+# 匯出 CSV（UTF-8 加 BOM，可以直接用 Excel 開）
+python3 expense.py export --output 12月.csv --month 2026-12
+```
+
+### 資料存在哪裡
+
+- 支出記錄存在**執行指令時所在資料夾**的 `expenses.json`，預算存在 `budgets.json`。這兩個檔案已列在 `.gitignore`，不會被 commit。
+- 想放到其他位置，可以用環境變數指定：支出檔用 `EXPENSE_FILE`，預算檔用 `EXPENSE_BUDGET_FILE`，例如 `EXPENSE_FILE=~/my-expenses.json python3 expense.py list`。
+- 金額存成十進位字串（例如 `"120.50"`），不會有浮點數誤差；舊版存成 JSON 數字的資料檔也能讀。
+
+### 跑測試
+
+```bash
+python3 -m unittest discover -s tests
+```
 
 ---
 
