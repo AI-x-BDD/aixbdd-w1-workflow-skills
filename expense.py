@@ -3,6 +3,8 @@
 用法：
     python3 expense.py add <金額> <分類> [--note 備註] [--date YYYY-MM-DD]
     python3 expense.py list [--month YYYY-MM]
+    python3 expense.py edit <id> [--amount 金額] [--category 分類] [--note 備註] [--date YYYY-MM-DD]
+    python3 expense.py delete <id>
 
 資料存在本機 JSON 檔，預設為目前目錄的 expenses.json，
 可用環境變數 EXPENSE_FILE 指定其他路徑。
@@ -74,6 +76,42 @@ def add_expense(path, amount, category, note="", date=None):
     return expense
 
 
+def find_index(expenses, expense_id):
+    for i, e in enumerate(expenses):
+        if e["id"] == expense_id:
+            return i
+    raise ValueError("找不到 id 為 {} 的支出".format(expense_id))
+
+
+def delete_expense(path, expense_id):
+    """刪除一筆支出並寫回檔案，回傳被刪除的那筆資料。"""
+    expenses = load_expenses(path)
+    removed = expenses.pop(find_index(expenses, expense_id))
+    save_expenses(path, expenses)
+    return removed
+
+
+def edit_expense(path, expense_id, amount=None, category=None, note=None, date=None):
+    """只修改有給的欄位並寫回檔案，回傳修改後的那筆資料。"""
+    if amount is None and category is None and note is None and date is None:
+        raise ValueError("至少要指定一個要修改的欄位（--amount、--category、--note、--date）")
+    expenses = load_expenses(path)
+    target = expenses[find_index(expenses, expense_id)]
+    if category is not None:
+        category = category.strip()
+        if not category:
+            raise ValueError("分類不能空白")
+        target["category"] = category
+    if amount is not None:
+        target["amount"] = amount
+    if note is not None:
+        target["note"] = note
+    if date is not None:
+        target["date"] = date.isoformat()
+    save_expenses(path, expenses)
+    return target
+
+
 def parse_month(text):
     try:
         datetime.datetime.strptime(text, "%Y-%m")
@@ -139,6 +177,16 @@ def build_parser():
 
     lst = sub.add_parser("list", help="列出支出（依日期由舊到新）")
     lst.add_argument("--month", help="只列出某個月份 YYYY-MM")
+
+    edit = sub.add_parser("edit", help="修改一筆支出（只改有給的欄位）")
+    edit.add_argument("id", type=int, help="支出的 id（見 list）")
+    edit.add_argument("--amount", help="新的金額")
+    edit.add_argument("--category", help="新的分類")
+    edit.add_argument("--note", help="新的備註（給空字串可清除）")
+    edit.add_argument("--date", help="新的日期 YYYY-MM-DD")
+
+    delete = sub.add_parser("delete", help="刪除一筆支出")
+    delete.add_argument("id", type=int, help="支出的 id（見 list）")
     return parser
 
 
@@ -164,6 +212,27 @@ def main(argv=None):
             print("沒有支出紀錄" + ("（{}）".format(month) if month else ""))
         else:
             print(format_table(expenses))
+    elif args.command == "edit":
+        try:
+            expense = edit_expense(
+                data_file_path(),
+                args.id,
+                amount=parse_amount(args.amount) if args.amount is not None else None,
+                category=args.category,
+                note=args.note,
+                date=parse_date(args.date) if args.date is not None else None,
+            )
+        except ValueError as e:
+            print("錯誤：{}".format(e), file=sys.stderr)
+            return 1
+        print("已修改支出 " + describe(expense))
+    elif args.command == "delete":
+        try:
+            expense = delete_expense(data_file_path(), args.id)
+        except ValueError as e:
+            print("錯誤：{}".format(e), file=sys.stderr)
+            return 1
+        print("已刪除支出 " + describe(expense))
     return 0
 
 
