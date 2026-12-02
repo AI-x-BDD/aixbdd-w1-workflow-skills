@@ -8,6 +8,7 @@
     python3 expense.py stats [--month YYYY-MM]
     python3 expense.py budget set <分類> <金額>
     python3 expense.py budget list
+    python3 expense.py export --output <檔名.csv> [--month YYYY-MM]
 
 資料存在本機 JSON 檔，預設為目前目錄的 expenses.json，
 可用環境變數 EXPENSE_FILE 指定其他路徑。
@@ -15,6 +16,7 @@
 """
 
 import argparse
+import csv
 import datetime
 import json
 import os
@@ -185,6 +187,17 @@ def budget_warning(expenses, budgets, category, month):
     )
 
 
+CSV_FIELDS = ["id", "date", "amount", "category", "note"]
+
+
+def write_csv(expenses, f):
+    """把支出依序寫成 CSV（f 要用 newline="" 開啟）。"""
+    writer = csv.writer(f)
+    writer.writerow(CSV_FIELDS)
+    for e in expenses:
+        writer.writerow([e[k] for k in CSV_FIELDS])
+
+
 def display_width(text):
     return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text)
 
@@ -273,6 +286,10 @@ def build_parser():
     bset.add_argument("category", help="分類")
     bset.add_argument("amount", help="每月預算，必須大於 0")
     budget_sub.add_parser("list", help="列出各分類的預算與本月使用狀況")
+
+    export = sub.add_parser("export", help="匯出成 CSV（UTF-8 加 BOM，可用 Excel 直接開啟）")
+    export.add_argument("--output", required=True, help="輸出的 CSV 檔名（已存在會覆蓋）")
+    export.add_argument("--month", help="只匯出某個月份 YYYY-MM")
     return parser
 
 
@@ -353,6 +370,20 @@ def main(argv=None):
             month = datetime.date.today().strftime("%Y-%m")
             print("{} 預算使用狀況".format(month))
             print(format_budgets(load_expenses(data_file_path()), budgets, month))
+    elif args.command == "export":
+        try:
+            month = parse_month(args.month) if args.month else None
+        except ValueError as e:
+            print("錯誤：{}".format(e), file=sys.stderr)
+            return 1
+        expenses = list_expenses(load_expenses(data_file_path()), month)
+        try:
+            with open(args.output, "w", encoding="utf-8-sig", newline="") as f:
+                write_csv(expenses, f)
+        except OSError as e:
+            print("錯誤：無法寫入 {}：{}".format(args.output, e.strerror), file=sys.stderr)
+            return 1
+        print("已匯出 {} 筆支出到 {}".format(len(expenses), args.output))
     return 0
 
 
