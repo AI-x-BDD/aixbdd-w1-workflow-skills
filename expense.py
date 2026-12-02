@@ -12,12 +12,14 @@
 
 資料存在本機 JSON 檔，預設為目前目錄的 expenses.json，
 可用環境變數 EXPENSE_FILE 指定其他路徑。
+金額以十進位字串儲存（例如 "120.50"），舊版存成 JSON 數字的資料檔也能讀。
 每月預算存在 budgets.json，可用環境變數 EXPENSE_BUDGET_FILE 指定其他路徑。
 """
 
 import argparse
 import csv
 import datetime
+import decimal
 import json
 import os
 import sys
@@ -31,6 +33,25 @@ def data_file_path():
     return os.environ.get("EXPENSE_FILE", DEFAULT_DATA_FILE)
 
 
+def to_decimal(value):
+    """把檔案裡的金額轉成 Decimal：新格式是字串，舊格式是 JSON 數字（float／int）。"""
+    if isinstance(value, float):
+        # 用 repr 取最短的十進位表示，避免 Decimal(0.1) 那種二進位展開
+        return decimal.Decimal(repr(value))
+    return decimal.Decimal(str(value))
+
+
+def amount_to_str(amount):
+    """寫入檔案用的精確字串，不用科學記號（Decimal("1E+2") → "100"）。"""
+    return format(amount, "f")
+
+
+def write_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+
+
 def budget_file_path():
     return os.environ.get("EXPENSE_BUDGET_FILE", DEFAULT_BUDGET_FILE)
 
@@ -39,7 +60,7 @@ def load_budgets(path):
     if not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as f:
-        return json.load(f)
+        return {c: to_decimal(v) for c, v in json.load(f).items()}
 
 
 def set_budget(path, category, amount):
@@ -48,9 +69,7 @@ def set_budget(path, category, amount):
         raise ValueError("分類不能空白")
     budgets = load_budgets(path)
     budgets[category] = amount
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(budgets, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    write_json(path, {c: amount_to_str(v) for c, v in budgets.items()})
     return category
 
 
@@ -58,21 +77,22 @@ def load_expenses(path):
     if not os.path.exists(path):
         return []
     with open(path, encoding="utf-8") as f:
-        return json.load(f)
+        expenses = json.load(f)
+    for e in expenses:
+        e["amount"] = to_decimal(e["amount"])
+    return expenses
 
 
 def save_expenses(path, expenses):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(expenses, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    write_json(path, [dict(e, amount=amount_to_str(e["amount"])) for e in expenses])
 
 
 def parse_amount(text):
     try:
-        amount = float(text)
-    except ValueError:
+        amount = decimal.Decimal(text.strip())
+    except decimal.InvalidOperation:
         raise ValueError("金額必須是數字：{}".format(text))
-    if not amount > 0 or amount == float("inf"):
+    if not amount.is_finite() or amount <= 0:
         raise ValueError("金額必須大於 0：{}".format(text))
     return amount
 
@@ -163,14 +183,17 @@ def monthly_stats(expenses, month):
     """回傳 (各分類 [(分類, 總額, 筆數)]（總額由大到小）, 當月合計)。"""
     totals, counts = {}, {}
     for e in list_expenses(expenses, month):
-        totals[e["category"]] = totals.get(e["category"], 0) + e["amount"]
+        totals[e["category"]] = totals.get(e["category"], decimal.Decimal(0)) + e["amount"]
         counts[e["category"]] = counts.get(e["category"], 0) + 1
     rows = sorted(totals, key=lambda c: (-totals[c], c))
-    return [(c, totals[c], counts[c]) for c in rows], sum(totals.values())
+    return [(c, totals[c], counts[c]) for c in rows], sum(totals.values(), decimal.Decimal(0))
 
 
 def category_spent(expenses, category, month):
-    return sum(e["amount"] for e in list_expenses(expenses, month) if e["category"] == category)
+    return sum(
+        (e["amount"] for e in list_expenses(expenses, month) if e["category"] == category),
+        decimal.Decimal(0),
+    )
 
 
 def budget_warning(expenses, budgets, category, month):
@@ -195,7 +218,7 @@ def write_csv(expenses, f):
     writer = csv.writer(f)
     writer.writerow(CSV_FIELDS)
     for e in expenses:
-        writer.writerow([e[k] for k in CSV_FIELDS])
+        writer.writerow([amount_to_str(e[k]) if k == "amount" else e[k] for k in CSV_FIELDS])
 
 
 def display_width(text):
@@ -208,7 +231,8 @@ def pad(text, width, right=False):
 
 
 def format_amount(amount):
-    return "{:.2f}".format(amount)
+    """顯示用：四捨五入到小數 2 位。"""
+    return amount_to_str(amount.quantize(decimal.Decimal("0.01"), rounding=decimal.ROUND_HALF_UP))
 
 
 def render_table(headers, rows, right):
@@ -247,10 +271,10 @@ def format_budgets(expenses, budgets, month):
 
 
 def describe(expense):
-    """一筆支出的一行摘要，例如「#1：2026-12-02 餐飲 120.0（午餐）」。"""
+    """一筆支出的一行摘要，例如「#1：2026-12-02 餐飲 120.00（午餐）」。"""
     note = "（{}）".format(expense["note"]) if expense["note"] else ""
     return "#{}：{} {} {}{}".format(
-        expense["id"], expense["date"], expense["category"], expense["amount"], note
+        expense["id"], expense["date"], expense["category"], format_amount(expense["amount"]), note
     )
 
 

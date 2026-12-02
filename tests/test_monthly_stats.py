@@ -4,22 +4,23 @@ import io
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 from unittest import mock
 
 import expense
 
 
 def rec(id, date, amount, category):
-    return {"id": id, "date": date, "amount": amount, "category": category, "note": ""}
+    return {"id": id, "date": date, "amount": Decimal(amount), "category": category, "note": ""}
 
 
 class MonthlyStatsCoreTest(unittest.TestCase):
     def test_totals_per_category_and_month_total(self):
-        data = [rec(1, "2026-12-01", 100.0, "餐飲"), rec(2, "2026-12-02", 50.0, "交通"),
-                rec(3, "2026-12-03", 30.0, "餐飲"), rec(4, "2026-11-30", 999.0, "餐飲")]
+        data = [rec(1, "2026-12-01", "100", "餐飲"), rec(2, "2026-12-02", "50", "交通"),
+                rec(3, "2026-12-03", "30", "餐飲"), rec(4, "2026-11-30", "999", "餐飲")]
         rows, total = expense.monthly_stats(data, "2026-12")
-        self.assertEqual(rows, [("餐飲", 130.0, 2), ("交通", 50.0, 1)])
-        self.assertEqual(total, 180.0)
+        self.assertEqual(rows, [("餐飲", Decimal("130"), 2), ("交通", Decimal("50"), 1)])
+        self.assertEqual(total, Decimal("180"))
 
 
 class StatsCliTest(unittest.TestCase):
@@ -59,7 +60,7 @@ class StatsCliTest(unittest.TestCase):
         self.assertIn("40.00", out)
         self.assertNotIn("70.00", out)
 
-    def test_stats_rounds_float_sum_for_display(self):
+    def test_stats_sum_is_exact(self):
         self.run_cli("add", "0.1", "A", "--date", "2026-11-01")
         self.run_cli("add", "0.2", "A", "--date", "2026-11-02")
         _, out, _ = self.run_cli("stats", "--month", "2026-11")

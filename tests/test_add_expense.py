@@ -34,7 +34,7 @@ class AddExpenseTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("已新增支出 #1", out)
         [e] = self.saved()
-        self.assertEqual(e["amount"], 120.0)
+        self.assertEqual(e["amount"], "120")
         self.assertEqual(e["category"], "餐飲")
         self.assertEqual(e["note"], "午餐")
 
@@ -52,7 +52,7 @@ class AddExpenseTest(unittest.TestCase):
 
     def test_decimal_amount(self):
         self.run_cli("add", "12.5", "飲料")
-        self.assertEqual(self.saved()[0]["amount"], 12.5)
+        self.assertEqual(self.saved()[0]["amount"], "12.5")
 
     def test_ids_increment_and_data_is_appended(self):
         self.run_cli("add", "10", "A")

@@ -4,6 +4,7 @@ import io
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 from unittest import mock
 
 import expense
@@ -15,12 +16,12 @@ def rec(id, date, amount, category, note=""):
 
 class ExportCoreTest(unittest.TestCase):
     def test_round_trips_through_csv_reader(self):
-        data = [rec(1, "2026-12-01", 120.0, "餐飲", '午餐, 含"飲料"\n第二行')]
+        data = [rec(1, "2026-12-01", Decimal("120.50"), "餐飲", '午餐, 含"飲料"\n第二行')]
         buf = io.StringIO(newline="")
         expense.write_csv(data, buf)
         rows = list(csv.reader(io.StringIO(buf.getvalue(), newline="")))
         self.assertEqual(rows, [["id", "date", "amount", "category", "note"],
-                                ["1", "2026-12-01", "120.0", "餐飲", '午餐, 含"飲料"\n第二行']])
+                                ["1", "2026-12-01", "120.50", "餐飲", '午餐, 含"飲料"\n第二行']])
 
 
 class ExportCliTest(unittest.TestCase):
@@ -53,8 +54,8 @@ class ExportCliTest(unittest.TestCase):
             self.assertTrue(f.read().startswith(b"\xef\xbb\xbf"))
         self.assertEqual(self.read_rows(), [
             ["id", "date", "amount", "category", "note"],
-            ["2", "2026-12-01", "80.0", "交通", ""],
-            ["1", "2026-12-02", "120.0", "餐飲", "午餐"],
+            ["2", "2026-12-01", "80", "交通", ""],
+            ["1", "2026-12-02", "120", "餐飲", "午餐"],
         ])
 
     def test_export_month(self):

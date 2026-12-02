@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 from unittest import mock
 
 import expense
@@ -13,8 +14,8 @@ class DeleteCoreTest(unittest.TestCase):
     def test_delete_removes_only_that_record(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "e.json")
-            expense.add_expense(path, 10.0, "A")
-            expense.add_expense(path, 20.0, "B")
+            expense.add_expense(path, Decimal("10"), "A")
+            expense.add_expense(path, Decimal("20"), "B")
             removed = expense.delete_expense(path, 1)
             self.assertEqual(removed["category"], "A")
             self.assertEqual([e["id"] for e in expense.load_expenses(path)], [2])
@@ -50,16 +51,16 @@ class EditDeleteCliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("已修改支出 #1", out)
         e = self.saved()[1]
-        self.assertEqual(e["amount"], 150.0)
+        self.assertEqual(e["amount"], "150")
         self.assertEqual((e["category"], e["note"], e["date"]), ("餐飲", "午餐", "2026-12-02"))
-        self.assertEqual(self.saved()[2]["amount"], 80.0)
+        self.assertEqual(self.saved()[2]["amount"], "80")
 
     def test_edit_all_fields(self):
         self.run_cli("edit", "2", "--amount", "90", "--category", "計程車",
                      "--note", "加班", "--date", "2026-11-30")
         e = self.saved()[2]
         self.assertEqual((e["amount"], e["category"], e["note"], e["date"]),
-                         (90.0, "計程車", "加班", "2026-11-30"))
+                         ("90", "計程車", "加班", "2026-11-30"))
 
     def test_edit_can_clear_note(self):
         self.run_cli("edit", "1", "--note", "")
@@ -94,7 +95,7 @@ class EditDeleteCliTest(unittest.TestCase):
     def test_delete_prints_deleted_record(self):
         code, out, _ = self.run_cli("delete", "1")
         self.assertEqual(code, 0)
-        self.assertIn("已刪除支出 #1：2026-12-02 餐飲 120.0（午餐）", out)
+        self.assertIn("已刪除支出 #1：2026-12-02 餐飲 120.00（午餐）", out)
         self.assertEqual(list(self.saved()), [2])
 
     def test_delete_unknown_id(self):

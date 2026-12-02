@@ -5,29 +5,30 @@ import json
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 from unittest import mock
 
 import expense
 
 
 def rec(id, date, amount, category):
-    return {"id": id, "date": date, "amount": amount, "category": category, "note": ""}
+    return {"id": id, "date": date, "amount": Decimal(amount), "category": category, "note": ""}
 
 
 class BudgetCoreTest(unittest.TestCase):
     def test_warns_only_when_month_total_exceeds_budget(self):
-        data = [rec(1, "2026-12-01", 4000.0, "餐飲"), rec(2, "2026-12-02", 1200.0, "餐飲"),
-                rec(3, "2026-11-30", 9999.0, "餐飲")]
+        data = [rec(1, "2026-12-01", "4000", "餐飲"), rec(2, "2026-12-02", "1200", "餐飲"),
+                rec(3, "2026-11-30", "9999", "餐飲")]
         self.assertEqual(
-            expense.budget_warning(data, {"餐飲": 5000}, "餐飲", "2026-12"),
+            expense.budget_warning(data, {"餐飲": Decimal("5000")}, "餐飲", "2026-12"),
             "提醒：餐飲 2026-12 已花 5200.00，超出預算 5000.00 共 200.00",
         )
-        self.assertIsNone(expense.budget_warning(data, {"餐飲": 5200}, "餐飲", "2026-12"))
+        self.assertIsNone(expense.budget_warning(data, {"餐飲": Decimal("5200")}, "餐飲", "2026-12"))
         self.assertIsNone(expense.budget_warning(data, {}, "餐飲", "2026-12"))
 
     def test_other_categories_do_not_count(self):
-        data = [rec(1, "2026-12-01", 4000.0, "餐飲"), rec(2, "2026-12-02", 4000.0, "交通")]
-        self.assertIsNone(expense.budget_warning(data, {"餐飲": 5000}, "餐飲", "2026-12"))
+        data = [rec(1, "2026-12-01", "4000", "餐飲"), rec(2, "2026-12-02", "4000", "交通")]
+        self.assertIsNone(expense.budget_warning(data, {"餐飲": Decimal("5000")}, "餐飲", "2026-12"))
 
 
 class BudgetCliTest(unittest.TestCase):
@@ -55,7 +56,7 @@ class BudgetCliTest(unittest.TestCase):
         self.run_cli("budget", "set", "餐飲", "6000")
         self.run_cli("budget", "set", "交通", "1500")
         with open(self.budget_path, encoding="utf-8") as f:
-            self.assertEqual(json.load(f), {"餐飲": 6000.0, "交通": 1500.0})
+            self.assertEqual(json.load(f), {"餐飲": "6000", "交通": "1500"})
 
     def test_set_validates(self):
         for args, msg in [(["餐飲", "0"], "金額必須大於 0"), (["餐飲", "x"], "金額必須是數字"),
