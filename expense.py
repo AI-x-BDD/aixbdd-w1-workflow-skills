@@ -1,0 +1,107 @@
+"""簡易記帳 CLI。
+
+用法：
+    python3 expense.py add <金額> <分類> [--note 備註] [--date YYYY-MM-DD]
+
+資料存在本機 JSON 檔，預設為目前目錄的 expenses.json，
+可用環境變數 EXPENSE_FILE 指定其他路徑。
+"""
+
+import argparse
+import datetime
+import json
+import os
+import sys
+
+DEFAULT_DATA_FILE = "expenses.json"
+
+
+def data_file_path():
+    return os.environ.get("EXPENSE_FILE", DEFAULT_DATA_FILE)
+
+
+def load_expenses(path):
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_expenses(path, expenses):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(expenses, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+
+
+def parse_amount(text):
+    try:
+        amount = float(text)
+    except ValueError:
+        raise ValueError("金額必須是數字：{}".format(text))
+    if not amount > 0 or amount == float("inf"):
+        raise ValueError("金額必須大於 0：{}".format(text))
+    return amount
+
+
+def parse_date(text):
+    try:
+        return datetime.date.fromisoformat(text)
+    except ValueError:
+        raise ValueError("日期格式必須是 YYYY-MM-DD：{}".format(text))
+
+
+def add_expense(path, amount, category, note="", date=None):
+    """新增一筆支出並寫入檔案，回傳新增的那筆資料。"""
+    category = category.strip()
+    if not category:
+        raise ValueError("分類不能空白")
+    if date is None:
+        date = datetime.date.today()
+
+    expenses = load_expenses(path)
+    next_id = max((e["id"] for e in expenses), default=0) + 1
+    expense = {
+        "id": next_id,
+        "date": date.isoformat(),
+        "amount": amount,
+        "category": category,
+        "note": note,
+    }
+    expenses.append(expense)
+    save_expenses(path, expenses)
+    return expense
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="expense.py", description="簡易記帳 CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    add = sub.add_parser("add", help="新增一筆支出")
+    add.add_argument("amount", help="金額，必須大於 0")
+    add.add_argument("category", help="分類，例如 餐飲、交通")
+    add.add_argument("--note", default="", help="備註")
+    add.add_argument("--date", help="日期 YYYY-MM-DD，預設為今天")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    if args.command == "add":
+        try:
+            amount = parse_amount(args.amount)
+            date = parse_date(args.date) if args.date else None
+            expense = add_expense(data_file_path(), amount, args.category, args.note, date)
+        except ValueError as e:
+            print("錯誤：{}".format(e), file=sys.stderr)
+            return 1
+        print(
+            "已新增支出 #{id}：{date} {category} {amount}{note}".format(
+                note="（{}）".format(expense["note"]) if expense["note"] else "",
+                **{k: expense[k] for k in ("id", "date", "category", "amount")}
+            )
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

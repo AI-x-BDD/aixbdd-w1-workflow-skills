@@ -1,0 +1,6 @@
+# 記帳資料（本機）
+expenses.json
+
+# Python
+__pycache__/
+*.pyc
